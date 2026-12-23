@@ -32,12 +32,20 @@ func estimateTokens(runes int, charsPerToken float64) int {
 	return int(math.Round(float64(runes) / charsPerToken))
 }
 
+// Header is one extra HTTP request header. Name is sent as given by net/http
+// (canonicalized); repeated names are sent as multiple values.
+type Header struct {
+	Name  string
+	Value string
+}
+
 // Config controls a single benchmark run.
 type Config struct {
 	URL       string
 	Model     string
 	APIKey    string
 	Prompt    string
+	Headers   []Header // extra headers; a custom header overrides tokps's default of the same name
 	MaxTokens int
 	Timeout   time.Duration
 	Client    *http.Client     // defaults to &http.Client{} when nil
@@ -244,6 +252,21 @@ func Run(ctx context.Context, cfg Config) (Result, error) {
 		req.Header.Set("Accept", "text/event-stream")
 		if cfg.APIKey != "" {
 			req.Header.Set("Authorization", "Bearer "+cfg.APIKey)
+		}
+		// Custom headers are applied last so they can override any default
+		// above (e.g. a provider-specific Authorization scheme).
+		seen := make(map[string]bool, len(cfg.Headers))
+		for _, h := range cfg.Headers {
+			if strings.EqualFold(h.Name, "Host") {
+				req.Host = h.Value
+				continue
+			}
+			name := http.CanonicalHeaderKey(h.Name)
+			if !seen[name] {
+				req.Header.Del(name)
+				seen[name] = true
+			}
+			req.Header.Add(name, h.Value)
 		}
 
 		tSend := now()

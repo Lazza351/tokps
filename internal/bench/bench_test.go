@@ -412,3 +412,38 @@ func TestRunExtraBodyUserKeysWin(t *testing.T) {
 		t.Error("Streamed = true, want false via the non-streaming fallback")
 	}
 }
+
+func TestRunCustomHeadersOverrideDefaults(t *testing.T) {
+	var got http.Header
+	var gotHost string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Header.Clone()
+		gotHost = r.Host
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\n")
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{}}],\"usage\":{\"prompt_tokens\":3,\"completion_tokens\":5}}\n\n")
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	}))
+	defer ts.Close()
+
+	cfg := testConfig(ts.URL)
+	cfg.APIKey = "sk-default"
+	cfg.Headers = []Header{
+		{Name: "Authorization", Value: "Basic abc"},
+		{Name: "X-Multi", Value: "one"},
+		{Name: "x-multi", Value: "two"},
+		{Name: "Host", Value: "custom.example"},
+	}
+	if _, err := Run(context.Background(), cfg); err != nil {
+		t.Fatalf("Run error: %v", err)
+	}
+	if v := got.Values("Authorization"); len(v) != 1 || v[0] != "Basic abc" {
+		t.Errorf("Authorization = %v, want [Basic abc] (custom header overrides --api-key)", v)
+	}
+	if v := got.Values("X-Multi"); len(v) != 2 || v[0] != "one" || v[1] != "two" {
+		t.Errorf("X-Multi = %v, want [one two]", v)
+	}
+	if gotHost != "custom.example" {
+		t.Errorf("Host = %q, want custom.example", gotHost)
+	}
+}

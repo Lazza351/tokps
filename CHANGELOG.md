@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `--header 'Name: Value'` (repeatable): extra HTTP request headers sent on
+  every request. A custom header overrides tokps's default of the same name
+  (e.g. `Authorization`), repeated names are sent as multiple values, and
+  `Host` sets the request host.
+
 ## [0.3.0] - 2026-10-03
 
 ### Added

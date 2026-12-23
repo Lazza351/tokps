@@ -148,6 +148,55 @@ func TestRunRejectsNonObjectExtraBody(t *testing.T) {
 	}
 }
 
+func TestRunRejectsMalformedHeader(t *testing.T) {
+	for _, bad := range []string{"NoColon", "Bad Name: v", ": v", "Name: a\r\nInjected: x"} {
+		var out, errb bytes.Buffer
+		code := run([]string{"--url=http://x", "--model=m", "--header=" + bad}, &out, &errb)
+		if code != 2 {
+			t.Errorf("--header=%q: exit = %d, want 2", bad, code)
+		}
+		if !strings.Contains(errb.String(), "header") {
+			t.Errorf("--header=%q: stderr = %q, want it to mention header", bad, errb.String())
+		}
+	}
+}
+
+func TestRunSendsCustomHeaders(t *testing.T) {
+	type got struct {
+		auth, org, extra string
+	}
+	ch := make(chan got, 1)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ch <- got{r.Header.Get("Authorization"), r.Header.Get("OpenAI-Organization"), r.Header.Get("X-Extra")}
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\n")
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{}}],\"usage\":{\"prompt_tokens\":3,\"completion_tokens\":5}}\n\n")
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	}))
+	defer ts.Close()
+
+	var out, errb bytes.Buffer
+	args := []string{
+		"--url=" + ts.URL, "--model=m", "--runs=1", "--warmup=0",
+		"--api-key=sk-test",
+		"--header", "OpenAI-Organization: org-123",
+		"--header=X-Extra: abc",
+	}
+	if code := run(args, &out, &errb); code != 0 {
+		t.Fatalf("exit = %d, want 0; stderr=%s", code, errb.String())
+	}
+	h := <-ch
+	if h.auth != "Bearer sk-test" {
+		t.Errorf("Authorization = %q, want Bearer sk-test", h.auth)
+	}
+	if h.org != "org-123" {
+		t.Errorf("OpenAI-Organization = %q, want org-123", h.org)
+	}
+	if h.extra != "abc" {
+		t.Errorf("X-Extra = %q, want abc", h.extra)
+	}
+}
+
 // fakeServer serves a minimal streaming completion for end-to-end run() tests.
 func fakeServer(t *testing.T) *httptest.Server {
 	t.Helper()

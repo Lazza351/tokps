@@ -104,7 +104,7 @@ to a detailed single-shot block (per-run TTFT, generation, and total wall).
 ### Flags
 
 <details>
-<summary><b>All 23 flags</b>, with defaults</summary>
+<summary><b>All 24 flags</b>, with defaults</summary>
 <br>
 
 | Flag | Default | Description |
@@ -127,6 +127,7 @@ to a detailed single-shot block (per-run TTFT, generation, and total wall).
 | `--cost-out` | `0` | Output token price in USD per 1M tokens; adds a per-request cost line. |
 | `--chars-per-token` | `4` | Chars-per-token ratio for the estimated fallback (CJK ~ 1.5–2). |
 | `--extra-body` | — | JSON object merged into the request body, e.g. `'{"temperature":0}'` or a provider's thinking toggle. Your keys win. |
+| `--header` | — | Extra request header as `'Name: Value'`; repeatable. A custom header overrides tokps's default of the same name (e.g. `Authorization`); repeats add multiple values. |
 | `--md` | `false` | Emit a GitHub-flavored markdown table instead of the text summary. |
 | `--quiet` | `false` | Suppress progress and warnings on stderr. |
 | `--min-tps` | `0` | CI gate: exit 3 if generation TPS p50 is below this. |
@@ -370,6 +371,22 @@ tokps --url http://vllm:8000/v1 --model my-model \
 ```
 
 In sweep and compare mode the thresholds apply to every level / model.
+
+### Custom request headers
+
+`--header` adds an HTTP request header to every request (warmup and
+measured, and every target in a compare). Repeat it for several headers:
+
+```sh
+tokps --url https://openrouter.ai/api/v1 --model deepseek/deepseek-chat \
+  --header 'HTTP-Referer: https://example.com' \
+  --header 'X-Title: tokps'
+```
+
+Headers are applied after tokps's defaults, so a custom `--header
+'Authorization: ...'` overrides the `Bearer` built from `--api-key` /
+provider env vars. A repeated name sends multiple header values, and
+`Host` sets the request host.
 
 ### Provider-specific request fields
 

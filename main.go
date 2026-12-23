@@ -9,6 +9,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net/textproto"
 	"os"
 	"os/signal"
 	"strconv"
@@ -73,6 +74,51 @@ func (s *sweepValue) Set(v string) error {
 // IsBoolFlag lets a bare --sweep be accepted with no value.
 func (s *sweepValue) IsBoolFlag() bool { return true }
 
+// headerValue collects repeatable --header flags as "Name: Value" pairs.
+type headerValue []bench.Header
+
+func (h *headerValue) String() string {
+	parts := make([]string, len(*h))
+	for i, v := range *h {
+		parts[i] = v.Name + ": " + v.Value
+	}
+	return strings.Join(parts, ", ")
+}
+
+func (h *headerValue) Set(v string) error {
+	name, value, ok := strings.Cut(v, ":")
+	if !ok {
+		return errors.New(`expected "Name: Value"`)
+	}
+	name = strings.TrimSpace(name)
+	value = strings.TrimSpace(value)
+	if name == "" {
+		return errors.New("empty header name")
+	}
+	if !isHeaderToken(name) {
+		return fmt.Errorf("invalid header name %q", name)
+	}
+	if strings.ContainsAny(value, "\r\n") {
+		return errors.New("header value must not contain CR or LF")
+	}
+	*h = append(*h, bench.Header{Name: textproto.CanonicalMIMEHeaderKey(name), Value: value})
+	return nil
+}
+
+// isHeaderToken reports whether s is an RFC 7230 token (a valid header name).
+func isHeaderToken(s string) bool {
+	for i := range len(s) {
+		c := s[i]
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9':
+		case strings.ContainsRune("!#$%&'*+-.^_`|~", rune(c)):
+		default:
+			return false
+		}
+	}
+	return true
+}
+
 type options struct {
 	url, model, apiKey, prompt       string
 	maxTokens                        int
@@ -85,6 +131,7 @@ type options struct {
 	costIn, costOut                  float64
 	charsPerToken                    float64
 	extraBody                        string
+	headers                          headerValue
 	minTPS                           float64
 	maxTTFT                          time.Duration
 	maxErrorRate                     rateValue
@@ -119,6 +166,7 @@ func parseFlags(args []string, stderr io.Writer) (*options, []string, int) {
 	fs.Float64Var(&opts.costOut, "cost-out", 0, "Output token price in USD per 1M tokens (adds a per-request cost line)")
 	fs.Float64Var(&opts.charsPerToken, "chars-per-token", 4, "Chars-per-token ratio for the estimated fallback (CJK ~ 1.5-2)")
 	fs.StringVar(&opts.extraBody, "extra-body", "", "JSON object merged into the request body, e.g. '{\"temperature\":0}' (your keys win)")
+	fs.Var(&opts.headers, "header", "Extra request header as 'Name: Value' (repeatable; overrides tokps defaults, e.g. 'OpenAI-Organization: org-…')")
 	fs.BoolVar(&opts.quiet, "quiet", false, "Suppress progress and warnings on stderr (errors are still printed)")
 	fs.Float64Var(&opts.minTPS, "min-tps", 0, "CI gate: exit 3 if generation TPS p50 is below this (tok/s)")
 	fs.DurationVar(&opts.maxTTFT, "max-ttft", 0, "CI gate: exit 3 if TTFT p50 exceeds this (e.g. 1.5s)")
@@ -244,6 +292,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		CostOut:        opts.costOut,
 		CharsPerToken:  opts.charsPerToken,
 		ExtraBody:      extra,
+		Headers:        opts.headers,
 	}
 
 	if !opts.quiet {
